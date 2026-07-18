@@ -93,24 +93,24 @@ def sign_wbi(params):
     return params
 
 
-def search_videos(keyword):
-    params = {"search_type": "video", "keyword": keyword}
+def search_videos(keyword, page=1):
+    params = {"search_type": "video", "keyword": keyword, "page": page}
     try:
         data = api_get("/x/web-interface/wbi/search/type", sign_wbi(dict(params)))
         if data:
-            return _extract_video_search(data)
+            return _extract_video_search(data, page)
     except Exception:
         pass
     try:
         data = api_get("/x/web-interface/search/type", params)
         if data:
-            return _extract_video_search(data)
+            return _extract_video_search(data, page)
     except Exception:
         pass
-    return []
+    return {"items": [], "num_pages": 0, "page": page}
 
 
-def _extract_video_search(data):
+def _extract_video_search(data, page=1):
     result = data.get("result", [])
     if isinstance(result, list) and result and isinstance(result[0], list):
         result = result[0]
@@ -127,27 +127,27 @@ def _extract_video_search(data):
             "duration": r.get("duration", 0),
             "play": r.get("play", 0),
         })
-    return items
+    return {"items": items, "num_pages": data.get("numPages", 0), "page": page}
 
 
-def search_media(keyword):
-    params = {"search_type": "media_bangumi", "keyword": keyword}
+def search_media(keyword, page=1):
+    params = {"search_type": "media_bangumi", "keyword": keyword, "page": page}
     try:
         data = api_get("/x/web-interface/wbi/search/type", sign_wbi(dict(params)))
         if data:
-            return _extract_search(data)
+            return _extract_search(data, page)
     except Exception:
         pass
     try:
         data = api_get("/x/web-interface/search/type", params)
         if data:
-            return _extract_search(data)
+            return _extract_search(data, page)
     except Exception:
         pass
-    return []
+    return {"items": [], "num_pages": 0, "page": page}
 
 
-def _extract_search(data):
+def _extract_search(data, page=1):
     result = data.get("result", [])
     if isinstance(result, list) and result and isinstance(result[0], list):
         result = result[0]
@@ -167,7 +167,7 @@ def _extract_search(data):
             "index_show": r.get("index_show", ""),
             "badge": badge,
         })
-    return items
+    return {"items": items, "num_pages": data.get("numPages", 0), "page": page}
 
 
 def get_season(season_id, media_id=None):
@@ -419,12 +419,18 @@ def fetch_videos(ident):
 
 def cmd_search(args):
     keyword = " ".join(args.keyword)
+    page = getattr(args, "page", 1)
     if args.video:
-        items = search_videos(keyword)
+        result = search_videos(keyword, page)
+        items = result["items"]
+        num_pages = result["num_pages"]
         if not items:
             console.print("[yellow]未找到匹配视频[/]")
             return
-        table = Table(box=box.ROUNDED, title=f"视频搜索: {keyword}")
+        title = f"视频搜索: {keyword}"
+        if num_pages:
+            title += f" (第 {page}/{num_pages} 页)"
+        table = Table(box=box.ROUNDED, title=title)
         table.add_column("#", width=3)
         table.add_column("标题")
         table.add_column("UP主", width=16)
@@ -433,18 +439,25 @@ def cmd_search(args):
         for i, item in enumerate(items, 1):
             table.add_row(
                 str(i),
-                item["title"],
+                item["title"].replace("<em class=\"keyword\">",""),
                 item["author"],
                 format_duration(item["duration"]),
                 item["bvid"],
             )
         console.print(table)
+        if page < num_pages:
+            console.print(f"[dim]使用 -p {page + 1} 查看下一页[/]")
         return
-    items = search_media(keyword)
+    result = search_media(keyword, page)
+    items = result["items"]
+    num_pages = result["num_pages"]
     if not items:
         console.print("[yellow]未找到匹配番剧[/]")
         return
-    table = Table(box=box.ROUNDED, title=f"番剧搜索: {keyword}")
+    title = f"番剧搜索: {keyword}"
+    if num_pages:
+        title += f" (第 {page}/{num_pages} 页)"
+    table = Table(box=box.ROUNDED, title=title)
     table.add_column("#", width=3)
     table.add_column("标题")
     table.add_column("信息", width=20)
@@ -458,6 +471,8 @@ def cmd_search(args):
             str(item["season_id"]),
         )
     console.print(table)
+    if page < num_pages:
+        console.print(f"[dim]使用 -p {page + 1} 查看下一页[/]")
 
 
 def cmd_info(args):
@@ -721,6 +736,7 @@ def main():
     p = subparsers.add_parser("search", help="搜索番剧/视频")
     p.add_argument("keyword", nargs="+")
     p.add_argument("-v", "--video", action="store_true", help="搜索普通视频")
+    p.add_argument("-p", "--page", type=int, default=1, help="页码 (默认 1)")
     p.set_defaults(func=cmd_search)
 
     p = subparsers.add_parser("season", help="查看剧集列表 (同 info)")
