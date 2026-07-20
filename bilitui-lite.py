@@ -59,12 +59,12 @@ def api_get(path, params=None):
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode())
     except Exception as e:
-        eprintln(f"{c('[HTTP/JSON 失败]', C.R)} {e}")
+        eprintln(c('[HTTP/JSON 失败]', C.R), e)
         return None
     code = data.get("code")
     if code != 0:
         msg = data.get("message", "unknown")
-        eprintln(f"{c('[API error]', C.R)} ({path}) code={code}: {msg}")
+        eprintln(c('[API error]', C.R), f"({path}) code={code}: {msg}")
         return None
     return data.get("data")
 
@@ -91,7 +91,7 @@ def ensure_wbi_keys():
         _wbi_mixin_ts = now
         return _wbi_mixin_key
     except Exception as e:
-        eprintln(f"{c('[WBI key 获取失败]', C.R)} {e}")
+        eprintln(c('[WBI key 获取失败]', C.R), e)
         return None
 
 
@@ -446,13 +446,10 @@ def print_table(columns, rows, title="", col_colors=None):
     bot = "└─" + "─┴─".join("─" * w for w in col_widths) + "─┘"
 
     if title:
-        println(f"\n{c(title, C.BOLD)}")
+        println()
+        println(c(title, C.BOLD))
     println(c(top, C.D))
-    # header
-    parts = []
-    for i, col in enumerate(columns):
-        w = col_widths[i]
-        parts.append(c(col.ljust(w), C.C))
+    parts = [c(col.ljust(col_widths[i]), C.C) for i, col in enumerate(columns)]
     println(c("│ ", C.D) + sep.join(parts) + c(" │", C.D))
     println(c(mid, C.D))
     for row in rows:
@@ -476,26 +473,27 @@ def cmd_search(args):
         items = result["items"]
         num_pages = result["num_pages"]
         if not items:
-            println(f"{c('[未找到匹配视频]', C.Y)}")
+            println(c('[未找到匹配视频]', C.Y))
             return
-        title = f"视频搜索: {keyword}"
+        title = "视频搜索: " + keyword
         if num_pages:
             title += f" (第 {page}/{num_pages} 页)"
         cols = ["#", "标题", "UP主", "时长", "bvid"]
-        rows = []
-        for i, item in enumerate(items, 1):
-            rows.append((str(i), item["title"][:40], item["author"], format_duration(item["duration"]), item["bvid"]))
+        rows = [(str(i), item["title"][:40], item["author"],
+                 format_duration(item["duration"]), item["bvid"])
+                for i, item in enumerate(items, 1)]
         print_table(cols, rows, title)
         if page < num_pages:
-            println(f"{c(f'使用 -p {page+1} 查看下一页', C.D)}")
+            msg = f'使用 -p {page + 1} 查看下一页'
+            println(c(msg, C.D))
         return
     result = search_media(keyword, page)
     items = result["items"]
     num_pages = result["num_pages"]
     if not items:
-        println(f"{c('[未找到匹配番剧]', C.Y)}")
+        println(c('[未找到匹配番剧]', C.Y))
         return
-    title = f"番剧搜索: {keyword}"
+    title = "番剧搜索: " + keyword
     if num_pages:
         title += f" (第 {page}/{num_pages} 页)"
     cols = ["#", "标题", "信息", "season_id"]
@@ -505,7 +503,8 @@ def cmd_search(args):
         rows.append((str(i), f"{item['title']} {badge}", item["index_show"], str(item["season_id"])))
     print_table(cols, rows, title)
     if page < num_pages:
-        println(f"{c(f'使用 -p {page+1} 查看下一页', C.D)}")
+        msg = f'使用 -p {page + 1} 查看下一页'
+        println(c(msg, C.D))
 
 
 def cmd_recommend(args):
@@ -514,37 +513,37 @@ def cmd_recommend(args):
     result = get_recommend(page, num)
     items = result["items"]
     if not items:
-        println(f"{c('[未获取到推荐视频]', C.Y)}")
+        println(c('[未获取到推荐视频]', C.Y))
         return
     title = f"视频推荐 (第 {page} 页)"
     cols = ["#", "标题", "UP主", "时长", "播放", "bvid", "理由"]
-    rows = []
-    for i, item in enumerate(items, 1):
-        rows.append((
-            str(i), item["title"][:40], item["author"],
-            format_duration(item["duration"]), fmt_num(item["play"]),
-            item["bvid"], item["reason"],
-        ))
+    rows = [(str(i), item["title"][:40], item["author"],
+             format_duration(item["duration"]), fmt_num(item["play"]),
+             item["bvid"], item["reason"])
+            for i, item in enumerate(items, 1)]
     print_table(cols, rows, title)
-    println(f"{c(f'使用 -p {page+1} 查看下一页 (共 {len(items)} 条)', C.D)}")
+    msg = f'使用 -p {page + 1} 查看下一页 (共 {len(items)} 条)'
+    println(c(msg, C.D))
 
 
 def cmd_info(args):
     ident = parse_id(args.id)
     info = fetch_videos(ident)
     if not info:
-        println(f"{c('[获取信息失败]', C.R)}")
+        println(c('[获取信息失败]', C.R))
         return
     subtitle = info.get("title", "")
     if info.get("series_id"):
         sname = info.get("series_title") or subtitle
         subtitle = f"{sname} ({info['series_id']})"
     println()
-    println(c(f"╔══ {subtitle} ══╗", C.BOLD))
+    println(c(f"\u2550\u2550 {subtitle} \u2550\u2550", C.BOLD))
     if info.get("series_id") and info.get("ep_count", 1) > 1:
         sname = info.get("series_title") or info.get("title", "")
-        println(f"{c(f'此视频属于合集「{sname}」共 {info["ep_count"]} 集', C.C)}")
-        println(f"{c(f'  下载整部合集: bilitui download series/{info["series_id"]}', C.C)}")
+        cnt = info["ep_count"]
+        sid = info["series_id"]
+        println(c(f'此视频属于合集\u300c{sname}\u300d共 {cnt} 集', C.C))
+        println(c(f'  下载整部合集: bilitui download series/{sid}', C.C))
         println()
     title = f"共 {info['ep_count']} 个视频"
     cols = ["#", "标题", "时长", "aid", "bvid"]
@@ -560,9 +559,11 @@ def cmd_bv(args):
     ident = parse_id(args.id)
     info = fetch_videos(ident)
     if not info:
-        println(f"{c('[获取信息失败]', C.R)}")
+        println(c('[获取信息失败]', C.R))
         return
-    println(f"\n{c(info['title'], C.BOLD)} BV 列表:\n")
+    println()
+    print(c(info['title'], C.BOLD), "BV 列表:")
+    println()
     for i, ep in enumerate(info["episodes"], 1):
         bvid = ep.get("bvid", "")
         title = ep.get("long_title") or ep.get("title", "")
@@ -573,13 +574,13 @@ def cmd_download(args):
     if re.search(r'bilibili\.com', args.target):
         m = re.search(r'(BV[0-9A-Za-z]+)', args.target)
         if m:
-            println(f"{c(f'下载: {args.target}', C.G)}")
+            println(c('下载: ' + args.target, C.G))
             download_bili(0, m.group(1), args.dir or ".")
         return
     ident = parse_id(args.target)
     info = fetch_videos(ident)
     if not info:
-        println(f"{c('[获取信息失败]', C.R)}")
+        println(c('[获取信息失败]', C.R))
         return
     episodes = info["episodes"]
     if args.range:
@@ -595,7 +596,7 @@ def cmd_download(args):
             idx, ep = idx_ep
             title = ep.get("title", "") or f"P{idx}"
             with _dl_lock:
-                println(f"{c(f'下载 #{idx} {title}', C.G)}")
+                println(c(f'下载 #{idx} {title}', C.G))
             download_bili(ep.get("aid", 0), ep.get("bvid", ""), args.dir or ".", title,
                           ep.get("cid", 0), ep.get("page", "") if is_multi else "")
         with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -603,7 +604,7 @@ def cmd_download(args):
     else:
         for idx, ep in enumerate(episodes, 1):
             title = ep.get("title", "") or f"P{idx}"
-            println(f"{c(f'下载 #{idx} {title}', C.G)}")
+            println(c(f'下载 #{idx} {title}', C.G))
             download_bili(ep.get("aid", 0), ep.get("bvid", ""), args.dir or ".", title,
                           ep.get("cid", 0), ep.get("page", "") if is_multi else "")
 
@@ -612,17 +613,17 @@ def cmd_watch(args):
     ident = parse_id(args.id)
     info = fetch_videos(ident)
     if not info:
-        println(f"{c('[获取信息失败]', C.R)}")
+        println(c('[获取信息失败]', C.R))
         return
     ep_idx = args.ep - 1 if args.ep else 0
     if ep_idx < 0 or ep_idx >= len(info["episodes"]):
-        println(f"{c('[无效编号]', C.R)}")
+        println(c('[无效编号]', C.R))
         return
     ep = info["episodes"][ep_idx]
     bvid = ep.get("bvid", "")
     url = f"https://www.bilibili.com/video/{bvid}" if bvid else f"https://www.bilibili.com/video/av{ep['aid']}"
     title = ep.get("long_title") or ep.get("title", "")
-    println(f"{c(f'播放 {title}: {url}', C.G)}")
+    println(c(f'播放 {title}: {url}', C.G))
     subprocess.run(["mpv", url])
 
 # ── Download ───────────────────────────────────────────────────────
@@ -649,12 +650,12 @@ def get_playurl(bvid, cid, qn=80):
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode())
     except Exception as e:
-        eprintln(f"{c('[playurl HTTP/JSON 失败]', C.R)} {e}")
+        eprintln(c('[playurl HTTP/JSON 失败]', C.R), e)
         return None
     code = data.get("code")
     if code != 0:
         msg = data.get("message", "unknown")
-        eprintln(f"{c('[API error (playurl)]', C.R)} code={code}: {msg}")
+        eprintln(c('[API error (playurl)]', C.R), f"code={code}: {msg}")
         return None
     return data.get("data")
 
@@ -702,19 +703,19 @@ def download_bili(aid, bvid, out_dir=".", title="", cid=0, page=""):
     if not cid:
         vinfo = api_get("/x/web-interface/view", {"aid": aid} if aid else {"bvid": bvid})
         if not vinfo:
-            eprintln(f"{c('[获取视频信息失败]', C.R)}")
+            eprintln(c('[获取视频信息失败]', C.R))
             return False
         cid = vinfo.get("cid", 0)
         aid = vinfo.get("aid", aid)
         bvid = bvid or vinfo.get("bvid", "")
     safe = re.sub(r'[\\/:*?"<>|]', '', title)[:80]
     out_path = Path(out_dir) / f"{safe}.mp4"
-    println(f"{c(f'下载: {safe}.mp4', C.G)}")
+    println(c('下载: ' + safe + '.mp4', C.G))
     ok = ffmpeg_download(aid, cid, out_path, bvid)
     if ok:
-        println(f"{c(f'完成: {out_path}', C.G)}")
+        println(c('完成: ' + str(out_path), C.G))
     else:
-        eprintln(f"{c('[下载失败]', C.R)}")
+        eprintln(c('[下载失败]', C.R))
     return ok
 
 # ── CLI ────────────────────────────────────────────────────────────
@@ -791,10 +792,10 @@ def main():
     try:
         args.func(args)
     except urllib.error.HTTPError as e:
-        eprintln(f"{c('[网络错误]', C.R)} {e}")
+        eprintln(c('[网络错误]', C.R), e)
         sys.exit(1)
     except FileNotFoundError:
-        eprintln(f"{c('[ffmpeg 未找到，请安装 ffmpeg 并加入 PATH]', C.R)}")
+        eprintln(c('[ffmpeg 未找到，请安装 ffmpeg 并加入 PATH]', C.R))
         sys.exit(1)
 
 
