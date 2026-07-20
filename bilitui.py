@@ -5,6 +5,7 @@ Search anime/collection/series, list videos with BV numbers, download with you-g
 
 import argparse
 import hashlib
+import random
 import re
 import subprocess
 import sys
@@ -417,6 +418,35 @@ def fetch_videos(ident):
     return None
 
 
+def get_recommend(page=1, num=30):
+    params = sign_wbi({
+        "fresh_idx": random.randint(1, 999999), "ps": num,
+        "feed_version": "V1", "fresh_type": 4, "plat": "1",
+        "x_num": "3", "y_num": "4",
+    })
+    data = api_get("/x/web-interface/wbi/index/top/feed/rcmd", params)
+    if not data:
+        return {"items": [], "page": page}
+    items = []
+    for r in data.get("item", []):
+        if r.get("business_info") and r["business_info"].get("is_ad"):
+            continue
+        owner = r.get("owner", {})
+        stat = r.get("stat", {})
+        reason = r.get("rcmd_reason", {}) or {}
+        items.append({
+            "aid": r.get("id", 0),
+            "bvid": r.get("bvid", ""),
+            "title": r.get("title", ""),
+            "author": owner.get("name", ""),
+            "duration": r.get("duration", 0),
+            "play": stat.get("view", 0),
+            "danmaku": stat.get("danmaku", 0),
+            "reason": reason.get("content", ""),
+        })
+    return {"items": items, "page": page}
+
+
 def cmd_search(args):
     keyword = " ".join(args.keyword)
     page = getattr(args, "page", 1)
@@ -473,6 +503,38 @@ def cmd_search(args):
     console.print(table)
     if page < num_pages:
         console.print(f"[dim]使用 -p {page + 1} 查看下一页[/]")
+
+
+def cmd_recommend(args):
+    page = getattr(args, "page", 1)
+    num = getattr(args, "num", 30)
+    result = get_recommend(page, num)
+    items = result["items"]
+    if not items:
+        console.print("[yellow]未获取到推荐视频[/]")
+        return
+    table = Table(box=box.ROUNDED, title=f"视频推荐 (第 {page} 页)")
+    table.add_column("#", width=3)
+    table.add_column("标题")
+    table.add_column("UP主", width=16)
+    table.add_column("时长", width=8, justify="right")
+    table.add_column("播放", width=10, justify="right")
+    table.add_column("bvid", width=14)
+    table.add_column("理由", width=12)
+    for i, item in enumerate(items, 1):
+        play = item["play"]
+        play_str = f"{play}" if play < 10000 else f"{play/10000:.1f}万"
+        table.add_row(
+            str(i),
+            item["title"],
+            item["author"],
+            format_duration(item["duration"]),
+            play_str,
+            item["bvid"],
+            item["reason"],
+        )
+    console.print(table)
+    console.print(f"[dim]使用 -p {page + 1} 查看下一页 (共 {len(items)} 条)[/]")
 
 
 def cmd_info(args):
@@ -738,6 +800,11 @@ def main():
     p.add_argument("-v", "--video", action="store_true", help="搜索普通视频")
     p.add_argument("-p", "--page", type=int, default=1, help="页码 (默认 1)")
     p.set_defaults(func=cmd_search)
+
+    p = subparsers.add_parser("recommend", help="获取视频推荐")
+    p.add_argument("-p", "--page", type=int, default=1, help="页码 (默认 1)")
+    p.add_argument("-n", "--num", type=int, default=30, help="每页数量 (默认 30)")
+    p.set_defaults(func=cmd_recommend)
 
     p = subparsers.add_parser("season", help="查看剧集列表 (同 info)")
     p.add_argument("id", type=str)
