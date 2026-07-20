@@ -19,6 +19,7 @@ bilitui <command> [options]
 | 命令 | 说明 |
 |------|------|
 | `search` | 搜索番剧或视频 |
+| `recommend` | 获取视频推荐 |
 | `info` | 查看剧集/合集详细信息 |
 | `bv` | 输出所有 BV 号 |
 | `download` | 下载剧集 |
@@ -27,8 +28,9 @@ bilitui <command> [options]
 ### 搜索
 
 ```bash
-bilitui search 咒术回战          # 搜索番剧
-bilitui search -v 测试           # 搜索普通视频
+bilitui search 咒术回战           # 搜索番剧
+bilitui search -v 测试            # 搜索普通视频
+bilitui search 咒术回战 -p 2      # 翻页
 ```
 
 ### 查看信息
@@ -38,6 +40,14 @@ bilitui info ss45678             # 番剧
 bilitui info series/12345        # UP 主合集
 bilitui info ml12345             # 收藏夹
 bilitui info BV1xx...            # 单个视频（含分P和所属合集）
+```
+
+### 推荐
+
+```bash
+bilitui recommend                 # 获取推荐视频
+bilitui recommend -p 2            # 翻页
+bilitui recommend -n 10           # 每页 10 条
 ```
 
 ### 下载
