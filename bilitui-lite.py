@@ -4,10 +4,13 @@ No pip install required. Uses urllib, not httpx/rich/yt-dlp.
 """
 
 import argparse
+import base64
 import hashlib
 import json
+import math
 import random
 import re
+import string
 import subprocess
 import sys
 import threading
@@ -47,6 +50,7 @@ def eprintln(*args, **kw):
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36",
     "Referer": "https://www.bilibili.com",
+    "Cookie": "buvid3=local; DedeUserID=1",
 }
 
 def api_get(path, params=None):
@@ -66,7 +70,7 @@ def api_get(path, params=None):
         msg = data.get("message", "unknown")
         eprintln(c('[API error]', C.R), f"({path}) code={code}: {msg}")
         return None
-    return data.get("data")
+    return data.get("data") or data.get("result")
 
 # ── WBI signing ────────────────────────────────────────────────────
 
@@ -336,21 +340,11 @@ def get_single_video(bvid_or_av):
         return {"title": data.get("title", ""), "ep_count": len(eps), "episodes": eps, "multi_pages": True}
 
     ugc = data.get("ugc_season")
-    if ugc:
-        sections = ugc.get("sections", [])
-        all_eps = []
-        for sec in sections:
-            for ep in sec.get("episodes", []):
-                all_eps.append({
-                    "aid": ep.get("aid", 0), "bvid": ep.get("bvid", ""),
-                    "title": ep.get("title", ""), "duration": ep.get("duration", 0),
-                })
-        if len(all_eps) > 1:
-            utitle = ugc.get("title", "")
-            return {"title": utitle, "series_id": ugc.get("id"), "series_title": utitle,
-                    "ep_count": len(all_eps), "episodes": all_eps}
+    series_id = ugc.get("id") if ugc else None
+    series_title = ugc.get("title", "") if ugc else None
 
-    return {"title": data.get("title", ""), "ep_count": 1, "episodes": [{
+    return {"title": data.get("title", ""), "series_id": series_id, "series_title": series_title,
+            "ep_count": 1, "episodes": [{
         "aid": aid, "bvid": bvid, "cid": data.get("cid", 0),
         "title": data.get("title", ""), "duration": data.get("duration", 0),
     }]}
@@ -483,6 +477,8 @@ def cmd_search(args):
                  format_duration(item["duration"]), item["bvid"])
                 for i, item in enumerate(items, 1)]
         print_table(cols, rows, title)
+        bv = items[0]["bvid"]
+        println(c(f'下载: bilitui download {bv}  批量: bilitui download {bv} --jobs 4', C.D))
         if page < num_pages:
             msg = f'使用 -p {page + 1} 查看下一页'
             println(c(msg, C.D))
@@ -502,6 +498,8 @@ def cmd_search(args):
         badge = f"[{item['badge']}]" if item.get("badge") else ""
         rows.append((str(i), f"{item['title']} {badge}", item["index_show"], str(item["season_id"])))
     print_table(cols, rows, title)
+    ss = items[0]["season_id"]
+    println(c(f'查看剧集: bilitui info ss{ss}  下载全部: bilitui download ss{ss}  指定范围: bilitui download ss{ss} --ep 1-12', C.D))
     if page < num_pages:
         msg = f'使用 -p {page + 1} 查看下一页'
         println(c(msg, C.D))
@@ -522,6 +520,8 @@ def cmd_recommend(args):
              item["bvid"], item["reason"])
             for i, item in enumerate(items, 1)]
     print_table(cols, rows, title)
+    bv = items[0]["bvid"]
+    println(c(f'下载: bilitui download {bv}  多集并行: bilitui download {bv} --jobs 4', C.D))
     msg = f'使用 -p {page + 1} 查看下一页 (共 {len(items)} 条)'
     println(c(msg, C.D))
 
@@ -532,17 +532,23 @@ def cmd_info(args):
     if not info:
         println(c('[获取信息失败]', C.R))
         return
+    sid = info.get("series_id")
+    if sid and ident[0] == "single":
+        series = get_series(sid)
+        if series:
+            series["series_id"] = sid
+            info = series
     subtitle = info.get("title", "")
     if info.get("series_id"):
         sname = info.get("series_title") or subtitle
         subtitle = f"{sname} ({info['series_id']})"
     println()
     println(c(f"\u2550\u2550 {subtitle} \u2550\u2550", C.BOLD))
-    if info.get("series_id") and info.get("ep_count", 1) > 1:
-        sname = info.get("series_title") or info.get("title", "")
-        cnt = info["ep_count"]
+    if info.get("series_id"):
+        sname = info.get("series_title") or ""
+        cnt = info.get("ep_count", 1)
         sid = info["series_id"]
-        println(c(f'此视频属于合集\u300c{sname}\u300d共 {cnt} 集', C.C))
+        println(c(f'合集 {sid}: \u300c{sname}\u300d共 {cnt} 集', C.C))
         println(c(f'  下载整部合集: bilitui download series/{sid}', C.C))
         println()
     title = f"共 {info['ep_count']} 个视频"
@@ -553,6 +559,24 @@ def cmd_info(args):
         t = (ep.get("long_title") or ep.get("title", "")) + badge
         rows.append((str(i), t, format_duration(ep["duration"]), str(ep["aid"]), ep.get("bvid", "")))
     print_table(cols, rows, title)
+    hint_src = sid or args.id
+    ep_count = info.get("ep_count", 0)
+    is_multi_p = info.get("multi_pages", False)
+    first_bv = info["episodes"][0].get("bvid", "") if info.get("episodes") else ""
+    hints = [f'下载全部: bilitui download {hint_src}']
+    if is_multi_p:
+        hints.append(f'指定单P: bilitui download {hint_src} --ep 1')
+        hints.append(f'多P并行: bilitui download {hint_src} --jobs 4')
+    elif ep_count > 1:
+        hints.append(f'指定范围: bilitui download {hint_src} --ep 1-3')
+        hints.append(f'多集并行: bilitui download {hint_src} --jobs 4')
+        if first_bv:
+            hints.append(f'下载单集: bilitui download {first_bv}')
+    else:
+        if first_bv:
+            hints.append(f'下载单集: bilitui download {first_bv}')
+    println()
+    println(c(' | '.join(hints), C.D))
 
 
 def cmd_bv(args):
@@ -630,18 +654,41 @@ def cmd_watch(args):
 
 PLAYURL_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36",
-    "Referer": "https://www.bilibili.com/client",
+    "Referer": "https://www.bilibili.com",
 }
+
+
+def _screen_dims():
+    dims = [(1920, 1080), (1366, 768), (1536, 864), (1280, 720),
+            (2560, 1440), (1440, 900), (1600, 900)]
+    prefs = [18, 18, 17, 8, 7, 5, 5]
+    return random.choices(dims, weights=prefs)[0]
+
+
+def _dm_params():
+    w, h = _screen_dims()
+    rnd = math.floor(114 * random.random())
+    wh = [2 * w + 2 * h + 3 * rnd, 4 * w - h + rnd, rnd]
+    rnd = math.floor(514 * random.random())
+    of = [3 * 10 + 2 * 0 + rnd, 4 * 10 - 4 * 0 + 2 * rnd, rnd]
+    return {
+        "dm_img_list": "[]",
+        "dm_img_str": base64.b64encode(
+            "".join(random.choices(string.printable, k=random.randint(16, 64))).encode()
+        )[:-2].decode(),
+        "dm_cover_img_str": base64.b64encode(
+            "".join(random.choices(string.printable, k=random.randint(32, 128))).encode()
+        )[:-2].decode(),
+        "dm_img_inter": json.dumps({"ds": [], "wh": wh, "of": of}, separators=(",", ":")),
+    }
 
 
 def get_playurl(bvid, cid, qn=80):
     params = {
         "bvid": bvid, "cid": str(cid), "qn": str(qn),
         "fnver": "0", "fnval": "4048", "fourk": "1",
-        "gaia_source": "view-card", "from_client": "BROWSER",
-        "is_main_page": "false", "need_fragment": "false",
-        "isGaiaAvoided": "true", "voice_balance": "1",
-        "web_location": "1315873",
+        "try_look": "1",
+        **_dm_params(),
     }
     sign_wbi(params)
     url = f"{API_BASE}/x/player/wbi/playurl?" + urllib.parse.urlencode(params)

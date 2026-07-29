@@ -1,12 +1,11 @@
 # bilitui
 
-Bilibili 搜索 & 下载 CLI 工具。在终端中搜索番剧/视频、查看剧集列表、获取 BV 号，使用 `yt-dlp` 或 `ffmpeg` 下载。
+Bilibili 搜索 & 下载 CLI 工具。在终端中搜索番剧/视频、查看剧集列表、获取 BV 号，使用 ffmpeg 下载。
 
 ## 安装
 
 ```bash
 pip install httpx rich
-pip install yt-dlp          # 推荐下载器
 # ffmpeg 和 mpv 可选，需在 PATH 中
 ```
 
@@ -77,11 +76,6 @@ bilitui watch ss45678 --ep 3      # 用 mpv 播放第 3 集
 | `ml12345` | 收藏夹 | `bilitui info ml12345` |
 | `BV1xx...` / `av12345` | 单个视频 | `bilitui info BV1xx...` |
 | `bilibili.com/...` | 完整 URL | `bilitui download <URL>` |
-
-## 下载方式优先级
-
-1. **yt-dlp** — 自动选择最佳画质，合并音视频
-2. **ffmpeg** — 通过 B 站 API 获取视频流，下载并合并
 
 ## 技术细节
 
